@@ -129,12 +129,8 @@ spec:
           value: "/data/stats.db"
         - name: GUESTBOOK_RATE_LIMIT_SECONDS
           value: "300"
-        - name: PVE_SSH_PASS
-          valueFrom:
-            secretKeyRef:
-              name: homelab-stats-secrets
-              key: pve-ssh-pass
-              optional: true
+        # CPU temps over SSH use the pve-ssh-key mounted below. On the PVE hosts, authorize its public key as:
+        #   restrict,from="<k3s node IPs>",command="for d in /sys/class/hwmon/hwmon*/; do n=$(cat ${d}name 2>/dev/null); case $n in coretemp|k10temp) cat ${d}temp*_input 2>/dev/null;; esac; done" ssh-ed25519 ... homelab-stats-temps
         ports:
         - containerPort: 8080
         securityContext:
@@ -148,7 +144,18 @@ spec:
           readOnly: true
         - name: stats-db
           mountPath: /data
+        - name: pve-ssh-key
+          mountPath: /etc/homelab-stats
+          readOnly: true
       volumes:
+      - name: pve-ssh-key
+        secret:
+          secretName: homelab-stats-secrets
+          optional: true
+          defaultMode: 0400
+          items:
+          - key: pve-ssh-key
+            path: pve-ssh-key
       - name: host-proc
         hostPath:
           path: /proc

@@ -133,7 +133,8 @@ PVE_IPS = _env_list("PVE_IPS", DEFAULT_PVE_IPS)
 PVE_TIMEOUT = _env_float("PVE_TIMEOUT", 4.0)
 PVE_HDR = {"Authorization": f"PVEAPIToken={PVE_TOKEN}"} if PVE_TOKEN else {}
 PVE_SSH_USER = os.getenv("PVE_SSH_USER", "root").strip() or "root"
-PVE_SSH_PASS = os.getenv("PVE_SSH_PASS", "").strip()
+# Key-only: on the PVE side this key is pinned to a forced command that prints CPU temps (see k8s.yml).
+PVE_SSH_KEY_FILE = os.getenv("PVE_SSH_KEY_FILE", "/etc/homelab-stats/pve-ssh-key").strip()
 K8S_NODE_NAME = os.getenv("K8S_NODE_NAME", "").strip()
 LIVE_INTERVAL_SECONDS = max(_env_int("LIVE_INTERVAL_SECONDS", 5), 1)
 SNAPSHOT_INTERVAL_SECONDS = max(_env_int("SNAPSHOT_INTERVAL_SECONDS", 60), LIVE_INTERVAL_SECONDS)
@@ -1189,18 +1190,22 @@ async def _pve_node_temp_ssh(host: str) -> float | None:
     cached = _pve_ssh_temp_cache.get(host)
     if cached is not None and now - cached[1] < PVE_SSH_TEMP_CACHE_SECONDS:
         return cached[0]
-    if not PVE_SSH_PASS:
+    if not os.path.isfile(PVE_SSH_KEY_FILE):
         return None
     result = None
     try:
+        # The command is enforced server-side by the key's command= option; "temps" is just a label.
         proc = await asyncio.create_subprocess_exec(
-            "sshpass", "-p", PVE_SSH_PASS,
             "ssh",
+            "-i", PVE_SSH_KEY_FILE,
+            "-o", "IdentitiesOnly=yes",
+            "-o", "BatchMode=yes",
             "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "LogLevel=ERROR",
             "-o", "ConnectTimeout=4",
-            "-o", "BatchMode=no",
             f"{PVE_SSH_USER}@{host}",
-            "for d in /sys/class/hwmon/hwmon*/; do name=$(cat \"${d}name\" 2>/dev/null); if [ \"$name\" = \"coretemp\" ] || [ \"$name\" = \"k10temp\" ]; then cat \"${d}\"temp*_input 2>/dev/null; fi; done",
+            "temps",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
