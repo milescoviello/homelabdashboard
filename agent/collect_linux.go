@@ -428,7 +428,76 @@ func readNetSpeed(name string) int {
 func readGPUs() []gpuStat {
 	var out []gpuStat
 	if has("nvidia-smi") {
-		out = append(out, readNvidiaGPUs()...)
+		if nvidiaGPUsAsleep() {
+			out = append(out, sleepingNvidiaGPUs()...)
+		} else {
+			g := readNvidiaGPUs()
+			rememberNvidiaNames(g)
+			out = append(out, g...)
+		}
+	}
+	return out
+}
+
+// nvidiaGPUsAsleep reports whether every NVIDIA GPU on the PCI bus is runtime-suspended.
+// nvidia-smi wakes a suspended (RTD3 / D3cold) laptop dGPU and restarts the driver's
+// ~20 s idle timer, so querying it every interval kept it from ever powering off.
+// Reading sysfs does not wake it. GPUs without runtime PM report "active" or
+// "unsupported" and are queried as before.
+func nvidiaGPUsAsleep() bool {
+	devs, _ := filepath.Glob("/sys/bus/pci/devices/*")
+	found := false
+	for _, d := range devs {
+		v, _ := os.ReadFile(d + "/vendor")
+		if strings.TrimSpace(string(v)) != "0x10de" {
+			continue
+		}
+		c, _ := os.ReadFile(d + "/class")
+		if cls := strings.TrimSpace(string(c)); cls != "0x030000" && cls != "0x030200" {
+			continue
+		}
+		found = true
+		st, err := os.ReadFile(d + "/power/runtime_status")
+		if err != nil {
+			return false
+		}
+		if s := strings.TrimSpace(string(st)); s != "suspended" && s != "suspending" {
+			return false
+		}
+	}
+	return found
+}
+
+var (
+	nvidiaNamesMu sync.Mutex
+	nvidiaNames   []string
+)
+
+func rememberNvidiaNames(g []gpuStat) {
+	if len(g) == 0 {
+		return
+	}
+	names := make([]string, len(g))
+	for i := range g {
+		names[i] = g[i].Name
+	}
+	nvidiaNamesMu.Lock()
+	nvidiaNames = names
+	nvidiaNamesMu.Unlock()
+}
+
+// sleepingNvidiaGPUs reports powered-off GPUs without touching them: 0 W, 0 % load,
+// state "off", named from the last time they were awake.
+func sleepingNvidiaGPUs() []gpuStat {
+	nvidiaNamesMu.Lock()
+	names := append([]string(nil), nvidiaNames...)
+	nvidiaNamesMu.Unlock()
+	if len(names) == 0 {
+		names = []string{"NVIDIA GPU"}
+	}
+	out := make([]gpuStat, len(names))
+	for i, n := range names {
+		out[i] = gpuStat{Vendor: "nvidia", Name: n, State: "off"}
 	}
 	return out
 }

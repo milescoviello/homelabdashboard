@@ -88,6 +88,8 @@ type gpuStat struct {
 	FanPct      float64 `json:"fan_pct,omitempty"`
 	ClockMHz    float64 `json:"clock_mhz,omitempty"`
 	MemClockMHz float64 `json:"mem_clock_mhz,omitempty"`
+	// "off" when the GPU is runtime-suspended (laptop dGPU in D3cold) and was not queried.
+	State string `json:"state,omitempty"`
 }
 
 type batteryStat struct {
