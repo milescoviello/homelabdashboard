@@ -18,9 +18,9 @@ Browser ─ ingress ─► DaemonSet: homelab-stats  ◄────► Postgres
 agents ── LAN VIP ─►   fleet.py (auth, /fleet)                 │
                    └───────────────────────────────────────────┘
 Each pod also reads:
-  - host /proc and /sys (hostPID + privileged)
-  - Kubernetes API (node/pod status)
-  - Proxmox VE API, with SSH hwmon fallback for CPU temps
+  - host /proc and /sys (read-only mounts + hostPID; not privileged)
+  - Kubernetes API (node/pod status, read-only RBAC)
+  - Proxmox VE API (read-only token), CPU temps over a temps-only SSH key
   - Open-Meteo API (weather, cached server-side)
 ```
 
@@ -36,6 +36,18 @@ The public pages never expose real topology:
 - Per-IP API rate limiting (`RATE_LIMIT_PER_MIN`, enforced per pod), security headers + CSP, robots.txt
 - Weather errors are logged server-side, never echoed to clients
 
+## If the public app were compromised
+
+The pod serves the internet, so it holds only what it needs:
+
+- **No privileges:** not privileged, all Linux capabilities dropped, no privilege escalation. Host `/proc` and `/sys` are mounted read-only.
+- **Proxmox API:** a privilege-separated API token with the read-only `PVEAuditor` role.
+- **Proxmox CPU temps:** an SSH key that, on the Proxmox side, is restricted to the k3s node IPs and a forced command that only prints hwmon temperatures (`restrict,from=...,command=...`). No shell, no forwarding. Proxmox SSH accepts keys only.
+- **Kubernetes API:** `get`/`list` on nodes and pods, nothing else.
+- **Network:** an egress NetworkPolicy allows DNS, the public internet (weather), Postgres, peer pods, the Proxmox API/SSH ports and the Kubernetes API. The rest of the LAN is blocked.
+
+Known tradeoff: the serving pod still has `hostPID` and host `/proc` access, because it collects its own node's metrics. Splitting collection into a separate DaemonSet with no Service, with the public pods reading from Postgres, would remove that.
+
 ## Incidents
 
 The app detects problems from its own public metrics — K3s node not ready, Proxmox node offline, CPU temp over threshold, database unreachable — with debounced open/close transitions. Open incidents ride the live SSE payload (banner on `/`), and the history page shows a timeline from the `public_incidents` table. Detection state survives DB outages via an in-memory backlog that flushes on recovery. Tune with `INCIDENT_TEMP_C` (default 85) and `INCIDENT_CONFIRM_TICKS` (default 2).
@@ -50,24 +62,21 @@ This repository intentionally omits live infrastructure details.
 
 ## Deployment
 
-Images are built on a separate Docker host and imported into k3s manually (`imagePullPolicy: Never`), then rolled with a versioned tag:
+Images are built on a separate Docker host, pushed to a private registry (password-protected; k3s gets the credentials from `registries.yaml`), then rolled with a versioned tag:
 
 ```bash
 rsync -az --delete --exclude='.git' --exclude='*.sqlite-bak' --exclude='__pycache__' \
   --exclude='squashfs-root' --exclude='Fleet' --exclude='agent' \
   ./ user@<BUILD_HOST>:/tmp/Stats-build/
 
-ssh user@<BUILD_HOST> 'cd /tmp/Stats-build && docker build -t homelab-stats:vN . \
-  && docker save homelab-stats:vN | gzip > /tmp/homelab-stats-vN.tar.gz'
+ssh user@<BUILD_HOST> 'cd /tmp/Stats-build && docker build -t <REGISTRY>/homelab-stats:vN . \
+  && docker push <REGISTRY>/homelab-stats:vN'
 
-for node in <NODE1_IP> <NODE2_IP> <NODE3_IP>; do
-  scp -3 user@<BUILD_HOST>:/tmp/homelab-stats-vN.tar.gz user@$node:/tmp/
-  ssh user@$node "sudo k3s ctr images import /tmp/homelab-stats-vN.tar.gz"
-done
-
-ssh user@<NODE1_IP> "sudo kubectl set image ds/homelab-stats homelab-stats=homelab-stats:vN \
+ssh user@<NODE1_IP> "sudo kubectl set image ds/homelab-stats homelab-stats=<REGISTRY>/homelab-stats:vN \
   && sudo kubectl rollout status ds/homelab-stats"
 ```
+
+`k8s.yml` mirrors the live objects (DaemonSet, Services, RBAC, egress NetworkPolicy), with real addresses replaced by 192.0.2.x.
 
 ## Secrets
 
@@ -76,7 +85,7 @@ Two Kubernetes secrets; no credentials in the repo:
 | Secret | Keys |
 |--------|------|
 | `postgres-creds` | `DATABASE_URL` (mounted via envFrom) |
-| `homelab-stats-secrets` | `pve-token`, `pve-ssh-pass`, `weather-lat`/`weather-lon` (or `weather-proxy-url`), `guestbook-mod-token`, `fleet-admin-token-hash`, `fleet-bootstrap-token-hash`, `fleet-bootstrap-token` |
+| `homelab-stats-secrets` | `pve-token`, `pve-ssh-key`, `weather-lat`/`weather-lon` (or `weather-proxy-url`), `guestbook-mod-token`, `fleet-admin-token-hash`, `fleet-bootstrap-token-hash`, `fleet-bootstrap-token` |
 
 Token generation and rotation commands are in [FLEET.md](FLEET.md).
 
@@ -97,12 +106,10 @@ Token generation and rotation commands are in [FLEET.md](FLEET.md).
 
 ## Key gotchas
 
-- `imagePullPolicy: Never` — import the image to **all** nodes before rolling, or pods fail wherever it's missing
-- The pod runs privileged with `hostPID: true` to read host `/proc` and `/sys`
+- The pod uses `hostPID: true` with read-only host `/proc` and `/sys` mounts; it is not privileged
 - Proxmox temps fall back to SSH + hwmon because the PVE 9.x API dropped `thermalstate`
 - No GZip middleware — it breaks SSE (browser EventSource can't decompress)
 - Request events are buffered in memory and batch-inserted every 500ms
-- `k8s.yml` is a historical example; the live DaemonSet is managed with `kubectl set image` / `set env`
 
 ## File overview
 
@@ -115,5 +122,5 @@ Token generation and rotation commands are in [FLEET.md](FLEET.md).
 | `agent/` | Go agent source, cross-compile + install scripts, TrueNAS compose |
 | `Fleet/` | SwiftUI iOS app (xtool-based SPM project) |
 | `FLEET.md` | Fleet architecture and operations runbook |
-| `Dockerfile` | python:3.12-slim + sshpass/openssh-client |
+| `Dockerfile` | python:3.12-slim + openssh-client |
 | `requirements.txt` | Python dependencies |

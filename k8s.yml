@@ -1,38 +1,11 @@
 #
-# Public example manifest.
-# Keep live hostnames, IPs, storage paths, and other environment-specific values
-# in an ignored local file such as k8s.local.yml.
+# Public copy of the live manifest.
+# Real LAN addresses are replaced with documentation addresses (192.0.2.x);
+# keep live values in an ignored local file such as k8s.local.yml.
 #
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: homelab-stats-db
-spec:
-  capacity:
-    storage: 5Gi
-  accessModes: [ReadWriteMany]
-  persistentVolumeReclaimPolicy: Retain
-  mountOptions:
-    - soft
-    - timeo=30
-    - retrans=2
-  nfs:
-    server: 192.0.2.47
-    path: /srv/example/homelab-stats
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: homelab-stats-db
-  namespace: default
-spec:
-  accessModes: [ReadWriteMany]
-  storageClassName: ""
-  volumeName: homelab-stats-db
-  resources:
-    requests:
-      storage: 5Gi
+# Postgres is deployed separately; its connection string comes from the
+# postgres-creds secret. homelab-stats-secrets is described in README.md.
+#
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -40,6 +13,7 @@ metadata:
   name: homelab-stats
   namespace: default
 ---
+# Read-only: the app lists nodes (status cards) and pods (peer discovery).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -62,37 +36,54 @@ roleRef:
   name: homelab-stats-reader
   apiGroup: rbac.authorization.k8s.io
 ---
+# One pod per node: each pod reads its own node's /proc and /sys and fetches
+# the other nodes' metrics from its peers over the pod network.
 apiVersion: apps/v1
-kind: Deployment
+kind: DaemonSet
 metadata:
   name: homelab-stats
   namespace: default
 spec:
-  replicas: 1
   selector:
     matchLabels:
       app: homelab-stats
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   template:
     metadata:
       labels:
         app: homelab-stats
     spec:
       serviceAccountName: homelab-stats
+      # Host process view for the node metrics. Read-only, and the container
+      # has no capabilities (see securityContext below).
       hostPID: true
       containers:
       - name: homelab-stats
-        image: homelab-stats:latest
-        imagePullPolicy: Never
+        image: registry.example.internal:5000/homelab-stats:v7
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+        securityContext:
+          privileged: false
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        envFrom:
+        - secretRef:
+            name: postgres-creds          # DATABASE_URL
         env:
-        - name: PVE_TOKEN
+        - name: PVE_TOKEN                 # read-only API token (PVEAuditor role)
           valueFrom:
             secretKeyRef:
               name: homelab-stats-secrets
               key: pve-token
               optional: true
-        # Keep real Proxmox host IPs in k8s.local.yml or another private overlay.
-        # - name: PVE_IPS
-        #   value: "192.0.2.10,192.0.2.11,192.0.2.12"
+        - name: PVE_IPS
+          value: "192.0.2.10,192.0.2.11,192.0.2.12"
         - name: PVE_TIMEOUT
           value: "4"
         - name: WEATHER_PROXY_URL
@@ -121,20 +112,46 @@ spec:
               name: homelab-stats-secrets
               key: guestbook-mod-token
               optional: true
+        - name: GUESTBOOK_RATE_LIMIT_SECONDS
+          value: "300"
+        - name: RATE_LIMIT_PER_MIN
+          value: "60"
+        - name: FLEET_ADMIN_TOKEN_HASH
+          valueFrom:
+            secretKeyRef:
+              name: homelab-stats-secrets
+              key: fleet-admin-token-hash
+        - name: FLEET_BOOTSTRAP_TOKEN_HASH
+          valueFrom:
+            secretKeyRef:
+              name: homelab-stats-secrets
+              key: fleet-bootstrap-token-hash
+        - name: FLEET_BOOTSTRAP_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: homelab-stats-secrets
+              key: fleet-bootstrap-token
+              optional: true
         - name: K8S_NODE_NAME
           valueFrom:
             fieldRef:
               fieldPath: spec.nodeName
-        - name: STATS_DB_PATH
-          value: "/data/stats.db"
-        - name: GUESTBOOK_RATE_LIMIT_SECONDS
-          value: "300"
-        # CPU temps over SSH use the pve-ssh-key mounted below. On the PVE hosts, authorize its public key as:
-        #   restrict,from="<k3s node IPs>",command="for d in /sys/class/hwmon/hwmon*/; do n=$(cat ${d}name 2>/dev/null); case $n in coretemp|k10temp) cat ${d}temp*_input 2>/dev/null;; esac; done" ssh-ed25519 ... homelab-stats-temps
-        ports:
-        - containerPort: 8080
-        securityContext:
-          privileged: true
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 15
         volumeMounts:
         - name: host-proc
           mountPath: /proc
@@ -142,12 +159,19 @@ spec:
         - name: host-sys
           mountPath: /sys
           readOnly: true
-        - name: stats-db
-          mountPath: /data
+        # CPU temps over SSH (the PVE 9.x API dropped thermalstate). On the PVE
+        # hosts this key can only run one command, from the k3s node IPs:
+        #   restrict,from="<k3s node IPs>",command="for d in /sys/class/hwmon/hwmon*/; do n=$(cat ${d}name 2>/dev/null); case $n in coretemp|k10temp) cat ${d}temp*_input 2>/dev/null;; esac; done" ssh-ed25519 ... homelab-stats-temps
         - name: pve-ssh-key
           mountPath: /etc/homelab-stats
           readOnly: true
       volumes:
+      - name: host-proc
+        hostPath:
+          path: /proc
+      - name: host-sys
+        hostPath:
+          path: /sys
       - name: pve-ssh-key
         secret:
           secretName: homelab-stats-secrets
@@ -156,15 +180,6 @@ spec:
           items:
           - key: pve-ssh-key
             path: pve-ssh-key
-      - name: host-proc
-        hostPath:
-          path: /proc
-      - name: host-sys
-        hostPath:
-          path: /sys
-      - name: stats-db
-        persistentVolumeClaim:
-          claimName: homelab-stats-db
 ---
 apiVersion: v1
 kind: Service
@@ -178,4 +193,86 @@ spec:
   ports:
   - port: 8080
     targetPort: 8080
-    nodePort: 30080
+    nodePort: 30081
+---
+# LAN VIP for fleet agents (MetalLB assigns the address).
+apiVersion: v1
+kind: Service
+metadata:
+  name: homelab-stats-lb
+  namespace: default
+spec:
+  type: LoadBalancer
+  selector:
+    app: homelab-stats
+  ports:
+  - port: 80
+    targetPort: 8080
+---
+# Egress allow-list: if the public app is compromised, it can reach only
+# what it already needs. Everything else on the LAN is blocked.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: homelab-stats-egress
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: homelab-stats
+  policyTypes: [Egress]
+  egress:
+  # DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - {port: 53, protocol: UDP}
+    - {port: 53, protocol: TCP}
+  # Public internet only (weather API); no private ranges
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 100.64.0.0/10
+        - 169.254.0.0/16
+  # Postgres
+  - to:
+    - podSelector:
+        matchLabels:
+          app: postgres
+    ports:
+    - {port: 5432, protocol: TCP}
+  # Peer pods (/api/host)
+  - to:
+    - podSelector:
+        matchLabels:
+          app: homelab-stats
+    ports:
+    - {port: 8080, protocol: TCP}
+  # Proxmox hosts: API + the temps-only SSH key
+  - to:
+    - ipBlock: {cidr: 192.0.2.10/32}
+    - ipBlock: {cidr: 192.0.2.11/32}
+    - ipBlock: {cidr: 192.0.2.12/32}
+    ports:
+    - {port: 8006, protocol: TCP}
+    - {port: 22, protocol: TCP}
+  # Kubernetes API (node addresses + in-cluster service IP)
+  - to:
+    - ipBlock: {cidr: 192.0.2.30/32}
+    - ipBlock: {cidr: 192.0.2.31/32}
+    - ipBlock: {cidr: 192.0.2.32/32}
+    ports:
+    - {port: 6443, protocol: TCP}
+  - to:
+    - ipBlock: {cidr: 10.43.0.1/32}
+    ports:
+    - {port: 443, protocol: TCP}
