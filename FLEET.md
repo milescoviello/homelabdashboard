@@ -1,17 +1,14 @@
 # Fleet — homelab metrics, alerts, and iPhone app
 
 Built on top of the existing `homelab-stats` deployment so the public
-dashboard at `stats.milescoviello.com` keeps working untouched (since 2026-06 the bare domain serves the portfolio site). The fleet
+dashboard at `stats.milescoviello.com` keeps working untouched. The fleet
 subsystem lives under `/api/fleet/v1/*` (auth-gated) and `/fleet/*` (admin
 web UI), sharing the same FastAPI process and Postgres database.
 
-Status (2026-05-12): backend deployed, 8 hosts pushing samples, web UI
-live, iOS app source ready. Pending: Surface and T30 were offline; TrueNAS
-needs the Docker compose route (yml provided).
 
 ---
 
-## What you get
+## What it provides
 
 - A central ingest API that any number of hosts can push 30-second
   metric snapshots to, over LAN or the public domain.
@@ -67,12 +64,12 @@ api_key) lives in `/var/lib/fleet-agent/state.json` on the host.
 | `fleet-bootstrap-token`         | agents: register once         |
 
 The admin token is never on disk anywhere except the K8s secret (hash
-only) and your password manager. Each agent registers with the bootstrap
+only) and a password manager. Each agent registers with the bootstrap
 token and is given its own long-lived API key.
 
 ---
 
-## Repo layout (under `/home/miles/Stats/`)
+## Repo layout
 
 ```
 app.py                  existing public-dashboard FastAPI app
@@ -168,7 +165,7 @@ Static + page routes (admin token via localStorage):
 
 - **LAN VIP**: `http://<LAN_VIP>` — MetalLB on Service `homelab-stats-lb`. This is the canonical address for both agents and the iOS app inside the house.
 - **NodePort**: `http://<NODE_IP>:30081` (any node) — works without going through MetalLB, single-node fallback.
-- **Public**: `https://stats.milescoviello.com` — only the public dashboard is exposed at this URL, but `/fleet/*` and `/api/fleet/v1/*` also work behind it (auth is your bearer token; no Authelia layer in front of the API yet).
+- **Public**: `https://stats.milescoviello.com` — only the public dashboard is exposed at this URL, but `/fleet/*` and `/api/fleet/v1/*` also work behind it (auth is the bearer token; no forward-auth layer in front of the API yet).
 
 ---
 
@@ -187,7 +184,7 @@ Seeded on first start of `fleet.py`. Edit them at `/fleet/rules`.
 | ZFS degraded      | zfs.degraded            | gt  | 0         | 1 min    | critical   |
 | Battery low       | battery.pct_on_battery  | lt  | 15        | 1 min    | warning    |
 
-You can add more via the UI; the metric path is dotted dig into the
+More can be added in the UI; the metric path is dotted dig into the
 sample JSON (`cpu.pct`, `mem.pct`, `cpu.temp`, …) plus a few computed
 ones (`gpu.temp_max`, `gpu.util_max`, `disk_root.pct`, `zfs.degraded`,
 `battery.pct_on_battery`, `host_down`).
@@ -201,8 +198,8 @@ ones (`gpu.temp_max`, `gpu.util_max`, `disk_root.pct`, `zfs.degraded`,
 From the laptop:
 
 ```bash
-scp /home/miles/Stats/agent/install.sh \
-    /home/miles/Stats/agent/dist/fleet-agent-linux-amd64 \
+scp agent/install.sh \
+    agent/dist/fleet-agent-linux-amd64 \
     user@host:/tmp/
 
 ssh user@host 'sudo /tmp/install.sh \
@@ -240,7 +237,7 @@ Start-Service FleetAgent
 
 Read-only `/usr/local/bin`, so use the Docker route:
 
-1. `scp /home/miles/Stats/agent/fleet-agent-0.1.0.tar truenas_admin@<TRUENAS_HOST>:/mnt/ssd-pool/apps/fleet-agent/image.tar`
+1. `scp agent/fleet-agent-0.1.0.tar truenas_admin@<TRUENAS_HOST>:/mnt/ssd-pool/apps/fleet-agent/image.tar`
 2. In the TrueNAS shell: `docker load -i /mnt/ssd-pool/apps/fleet-agent/image.tar`
 3. In the web UI: Apps → Discover → Custom App → paste `agent/truenas-compose.yml`.
 
@@ -263,34 +260,34 @@ Pre-installed on the laptop:
 - `libxml2.so.2` compat symlink at `~/.local/lib/swift-compat/`
   (Gentoo ships libxml2.so.16; Swift needs the older soname)
 
-You still need to do once (Apple-gated):
+Once, Apple-gated:
 
 1. **Download Xcode 26.0.1 .xip** from
    <https://download.developer.apple.com/Developer_Tools/Xcode_26.0.1/Xcode_26.0.1_Apple_silicon.xip>
    in a browser. Apple ID auth required.
-2. **Run xtool setup** in a normal terminal (not the Claude shell, which
+2. **Run xtool setup** in a normal terminal (not a non-interactive shell, which
    has epoll restrictions that crash xtool):
    ```
-   cd /home/miles/Stats/Fleet
+   cd Fleet
    . ~/.local/share/swiftly/env.sh
    xtool setup
    # choose option 1 (password auth, free Apple ID)
-   # use your throwaway Apple ID
-   # point at the Xcode.xip you downloaded
+   # a throwaway Apple ID works
+   # point at a downloaded Xcode.xip
    ```
    This extracts the iOS SDK into `swift sdk list` (takes ~10 minutes).
-3. **Plug in your iPhone** over USB. Install `usbmuxd` + `libimobiledevice`:
+3. **Plug in the iPhone** over USB. Install `usbmuxd` + `libimobiledevice`:
    ```
    sudo emerge net-libs/libimobiledevice app-pda/usbmuxd
    sudo rc-service usbmuxd start
    ```
 4. **Build + install**:
    ```
-   cd /home/miles/Stats/Fleet
+   cd Fleet
    xtool dev
    ```
    This builds the SPM project for `arm64-apple-ios`, signs the IPA with
-   your dev cert, and installs to the connected device. Re-run `xtool
+   the dev cert, and installs to the connected device. Re-run `xtool
    dev` after edits.
 
 Free Apple Developer cert means the app expires after 7 days. Run `xtool
@@ -304,10 +301,10 @@ device. Server defaults match `<LAN_VIP>` and `stats.milescoviello.com`.
 ## Deploying TrueNAS-specific compose
 
 See `agent/TRUENAS.md` for the canonical steps. Fill in
-`FLEET_BOOTSTRAP_TOKEN` in `agent/truenas-compose.yml` from your
+`FLEET_BOOTSTRAP_TOKEN` in `agent/truenas-compose.yml` from the
 password manager (a pre-filled copy lives untracked at
-`agent/truenas-compose.local.yml`), and update the pool path if you
-aren't on `ssd-pool`.
+`agent/truenas-compose.local.yml`), and update the pool path when the
+pool is not `ssd-pool`.
 
 ---
 
@@ -338,17 +335,17 @@ ssh user@<NODE_IP> "sudo kubectl rollout restart ds/homelab-stats"
 ```
 
 Bootstrap is the same with key `fleet-bootstrap-token-hash` (and
-`fleet-bootstrap-token` if you want the plain token reachable via
+`fleet-bootstrap-token` when the plain token should be reachable via
 `/api/fleet/v1/admin/issue-bootstrap`).
 
 ### Rebuild the container after editing fleet.py / pages / agent
 
 ```bash
-# 1. push source to .195
+# 1. push source to <BUILD_HOST>
 rsync -az --delete --exclude='.git' --exclude='*.sqlite-bak' --exclude='__pycache__' \
-    /home/miles/Stats/ user@<BUILD_HOST>:/tmp/Stats-build/
+    ./ user@<BUILD_HOST>:/tmp/Stats-build/
 
-# 2. build the image on .195
+# 2. build the image on <BUILD_HOST>
 ssh user@<BUILD_HOST> \
     'cd /tmp/Stats-build && sudo docker build -t homelab-stats:v3 .'
 
@@ -388,60 +385,16 @@ curl -X POST -H "Authorization: Bearer $FLEET_ADMIN_TOKEN" \
 
 Raw samples drop after 7 days (`FLEET_SAMPLE_RETENTION_RAW` env). The
 retention loop runs hourly. There are no rollups yet — at ~30 hosts ×
-30 s push, you generate ~83 k rows/day, ~600 k rows/week — Postgres
+30 s push, that is ~83 k rows/day, ~600 k rows/week — Postgres
 handles this trivially for now. Add `pg_cron` rollups when it starts to
 hurt.
 
 ---
 
-## Currently registered hosts (as of build)
+## Open work
 
-| ID | Display name     | IP            | OS / Init      |
-|----|------------------|---------------|----------------|
-| 1  | gentoo (laptop)  | LAN           | Gentoo / OpenRC|
-| 2  | ubuntudockerultra| LAN           | Ubuntu / systemd|
-| 3  | k3s-1            | LAN           | systemd        |
-| 4  | k3s-2            | LAN           | systemd        |
-| 5  | k3s-3            | LAN           | systemd        |
-| 6  | pveA4            | LAN           | Debian / systemd|
-| 7  | pvei7            | 100.x.y.z (TS)| Debian / systemd|
-| 8  | ubuntu4070ti     | LAN           | Ubuntu / systemd|
-
-Not yet registered:
-
-- **TrueNAS** — needs the Docker compose route (yml ready).
-- **Surface Pro** — was offline at install time. When it's online,
-  run the linux-amd64 installer (CachyOS is systemd).
-- **T30 ThinkPad** — was offline at install time. Use the 386
-  binary: `--bin-path .../dist/fleet-agent-linux-386`.
-
----
-
-## What is NOT done yet
-
-- **No public-Internet auth wrapper** on `/api/fleet/v1/*`. It's
-  bearer-token-only. If you don't want random people probing it from the
-  Internet, put Authelia forward-auth in front of `*.milescoviello.com`
-  for `/fleet/*` (the iOS app and agents still need a non-Authelia path,
-  so leave `/api/fleet/v1/ingest` open).
-- **APNs** (real push notifications). The iOS app uses local
-  notifications during a background-refresh poll. Adding APNs requires
-  a paid Apple Developer Program membership.
-- **Control / actions from the iOS app** (reboot, restart service,
-  exec). Schema slot is reserved in `fleet.py` but no endpoints
-  implemented. Plan: a `fleet_commands` table + `POST
-  /api/fleet/v1/hosts/{id}/cmd` writes a row; agent polls a
-  `/cmd-queue` endpoint and acks. Don't ship without a per-action
-  confirmation in the UI.
-- **Sample rollups** (5-min / 1-hour). Not needed at current data
-  volume; add `pg_cron` or a background worker when historical-window
-  reads slow down.
-- **macOS launchd install** — `install.sh` only handles systemd /
-  OpenRC. The binary is built; just need the plist.
-- **Floorplan image upload** — schema exists in `fleet_floorplans`, the
-  positioning UI works (drag pins, persists via PATCH), but you can't
-  upload a background image through the UI yet. Drop a PNG into the
-  container's `/data/floorplans/` and set `image_path` via the API.
+Known gaps (auth wrapper, APNs, host actions, rollups, macOS launchd, floorplan upload) are tracked as issues in the
+"Fleet backlog" milestone.
 
 ---
 

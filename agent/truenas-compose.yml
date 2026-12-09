@@ -3,7 +3,7 @@
 # Setup before deploying:
 #
 #   # On the laptop or wherever the tar is, copy to TrueNAS:
-#   scp /home/miles/Stats/agent/fleet-agent-0.1.0.tar \
+#   scp agent/fleet-agent-0.1.0.tar \
 #       truenas_admin@<TRUENAS_HOST>:/mnt/ssd-pool/apps/fleet-agent/image.tar
 #
 #   # On TrueNAS (System Settings → Shell):

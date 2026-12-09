@@ -563,7 +563,7 @@ def _site_photos() -> list[dict]:
     return [
         {
             "title": "Cluster racks",
-            "caption": "Drop real rack photos into /home/miles/Stats/photos to replace the placeholders.",
+            "caption": "Drop real rack photos into the photos directory to replace the placeholders.",
             "src": _photo_placeholder("Cluster racks", "Default placeholder until local photos are added.", "#4f8ef7"),
         },
         {
