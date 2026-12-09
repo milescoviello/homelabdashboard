@@ -9,11 +9,11 @@ On the laptop:
 
 ```bash
 ssh truenas_admin@<TRUENAS_HOST> 'mkdir -p /mnt/ssd-pool/apps/fleet-agent/state'
-scp /home/miles/Stats/agent/fleet-agent-0.1.0.tar \
+scp agent/fleet-agent-0.1.0.tar \
     truenas_admin@<TRUENAS_HOST>:/mnt/ssd-pool/apps/fleet-agent/image.tar
 ```
 
-> If you don't use `ssd-pool`, pick any persistent pool. Update the
+> Without `ssd-pool`, pick any persistent pool. Update the
 > `volumes:` and the image path in step 2 to match.
 
 ## 2. Load the image into Docker on TrueNAS
@@ -46,8 +46,8 @@ Look for `TrueNAS` in the list.
 ## 4. (Optional) Strip the bootstrap token
 
 Once the agent is registered, the persistent `state.json` under
-`/mnt/ssd-pool/apps/fleet-agent/state/` holds the long-lived api_key. You
-can blank `FLEET_BOOTSTRAP_TOKEN` in the compose env and restart the app.
+`/mnt/ssd-pool/apps/fleet-agent/state/` holds the long-lived api_key. After that,
+`FLEET_BOOTSTRAP_TOKEN` can be blanked in the compose env and the app restarted.
 
 ## What the agent will collect on TrueNAS
 

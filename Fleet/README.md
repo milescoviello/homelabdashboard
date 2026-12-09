@@ -1,14 +1,14 @@
 # Fleet — iOS app
 
 SwiftUI client for the homelab-stats fleet backend. Built with
-[xtool](https://xtool.sh) so you don't need a Mac to compile.
+[xtool](https://xtool.sh) so no Mac is needed to compile.
 
 ## Build prerequisites
 
 1. **Swift 6.2+** — installed via `swiftly` (already on this laptop at
    `~/.local/share/swiftly`).
-2. **xtool** at `/usr/local/bin/xtool` (already installed).
-3. **Xcode 26 .xip** — you must download this once from
+2. **xtool** at `/usr/local/bin/xtool`.
+3. **Xcode 26 .xip** — download it once from
    <https://download.developer.apple.com/Developer_Tools/Xcode_26.0.1/Xcode_26.0.1_Apple_silicon.xip>
    in a browser (Apple requires auth). Save it anywhere; xtool will
    re-package it into a Swift SDK on first run.
@@ -20,11 +20,11 @@ SwiftUI client for the homelab-stats fleet backend. Built with
 ## First-time setup
 
 ```
-cd /home/miles/Stats/Fleet
+cd Fleet
 . ~/.local/share/swiftly/env.sh
 xtool setup
 # answer "1" (password auth, free Apple ID)
-# point it at the Xcode.xip you downloaded
+# point it at the downloaded Xcode.xip
 ```
 
 `xtool setup` will:
@@ -35,10 +35,10 @@ xtool setup
 
 ## Build & deploy to a phone
 
-Plug your iPhone in over USB and unlock it, then:
+Plug the iPhone in over USB and unlock it, then:
 
 ```
-cd /home/miles/Stats/Fleet
+cd Fleet
 xtool dev
 ```
 
@@ -60,8 +60,8 @@ ls .build/xtool/*.ipa
 * APNs is not reliable with free dev certs, so the app uses local
   notifications fired from a background refresh loop. The notification
   permission is requested on first launch.
-* Bundle ID is `com.milescoviello.Fleet` (set in `xtool.yml`). If you
-  switch Apple IDs, regenerate the dev cert before reinstalling.
+* Bundle ID is `com.milescoviello.Fleet` (set in `xtool.yml`). After
+  switching Apple IDs, regenerate the dev cert before reinstalling.
 
 ## Configuration
 
@@ -71,7 +71,7 @@ device. Server defaults match the cluster:
 * Primary: `http://<LAN_VIP>` (homelab-stats-lb MetalLB IP)
 * Fallback: `https://stats.milescoviello.com`
 
-Edit them under Settings if you move things.
+Edit them under Settings when they change.
 
 ## Project layout
 

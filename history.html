@@ -332,7 +332,7 @@ textarea { min-height: 100px; resize: vertical; }
       <div class="panel-head">
         <div>
           <h2>Photo Carousel</h2>
-          <p>Drop real images into `/home/miles/Stats/photos` and they will replace the generated placeholders.</p>
+          <p>Drop real images into the photos directory and they will replace the generated placeholders.</p>
         </div>
       </div>
       <div class="carousel">
@@ -765,7 +765,7 @@ function renderPhoto() {
     title.textContent = 'No photos configured';
     count.textContent = '0 / 0';
     image.removeAttribute('src');
-    caption.textContent = 'Add files to /home/miles/Stats/photos or set photo metadata through the backend.';
+    caption.textContent = 'Add files to the photos directory or set photo metadata through the backend.';
     dots.innerHTML = '';
     return;
   }
