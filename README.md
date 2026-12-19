@@ -124,3 +124,5 @@ Token generation and rotation commands are in [FLEET.md](FLEET.md).
 | `FLEET.md` | Fleet architecture and operations runbook |
 | `Dockerfile` | python:3.12-slim + openssh-client |
 | `requirements.txt` | Python dependencies |
+
+More projects: [milescoviello.com](https://milescoviello.com)
