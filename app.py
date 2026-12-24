@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 
 import fleet
+import fleet_floorplans
 import fleet_gate
 import fleet_jobs
 import fleet_pages
@@ -144,6 +145,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(fleet.router)
+app.include_router(fleet_floorplans.router)
 app.include_router(fleet_pages.pages_router)
 app.add_middleware(fleet_gate.FleetGate)
 

@@ -17,7 +17,6 @@ SAMPLE_RETENTION_RAW_SECONDS = int(os.getenv("FLEET_SAMPLE_RETENTION_RAW", str(7
 SAMPLE_RETENTION_ROLLUP_SECONDS = int(os.getenv("FLEET_SAMPLE_RETENTION_ROLLUP", str(90 * 24 * 3600)))
 ALERT_EVAL_INTERVAL_SECONDS = int(os.getenv("FLEET_ALERT_EVAL_INTERVAL", "30"))
 HOST_DOWN_AFTER_SECONDS = int(os.getenv("FLEET_HOST_DOWN_AFTER", "120"))
-FLOORPLAN_DIR = Path(os.getenv("FLEET_FLOORPLAN_DIR", "/data/floorplans"))
 
 
 def _db():
@@ -113,6 +112,10 @@ SCHEMA_STATEMENTS = [
         is_default  BOOLEAN NOT NULL DEFAULT FALSE,
         created_at  BIGINT NOT NULL
     )""",
+    """ALTER TABLE fleet_floorplans
+        ADD COLUMN IF NOT EXISTS image BYTEA,
+        ADD COLUMN IF NOT EXISTS image_type TEXT,
+        ADD COLUMN IF NOT EXISTS image_updated_at BIGINT""",
     """CREATE TABLE IF NOT EXISTS fleet_topology_edges (
         id        BIGSERIAL PRIMARY KEY,
         a_host_id BIGINT NOT NULL REFERENCES fleet_hosts(id) ON DELETE CASCADE,
