@@ -116,6 +116,13 @@ spec:
           value: "300"
         - name: RATE_LIMIT_PER_MIN
           value: "60"
+        # Login for the fleet pages and API from the internet (FLEET.md, "Login from the internet").
+        - name: FLEET_AUTH_VERIFY_URL
+          value: "https://auth.example.com/api/authz/auth-request"
+        - name: FLEET_AUTH_LOGIN_URL
+          value: "https://auth.example.com/"
+        - name: FLEET_PUBLIC_ORIGIN
+          value: "https://stats.example.com"
         - name: FLEET_ADMIN_TOKEN_HASH
           valueFrom:
             secretKeyRef:

@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 
 import fleet
+import fleet_gate
 import fleet_jobs
 import fleet_pages
 import fleet_store
@@ -142,6 +143,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 app.include_router(fleet.router)
 app.include_router(fleet_pages.pages_router)
+app.add_middleware(fleet_gate.FleetGate)
 
 
 _CSP = (
@@ -168,7 +170,7 @@ async def _security_headers(request: Request, call_next):
 @app.middleware("http")
 async def _rate_limit(request: Request, call_next):
     path = request.url.path
-    if path.startswith("/api/") and not any(path.startswith(p) for p in _RATE_EXEMPT_PREFIXES):
+    if path.startswith(("/api/", "/fleet")) and not any(path.startswith(p) for p in _RATE_EXEMPT_PREFIXES):
         ip = _request_client_ip(request)
         minute = int(time.time() // 60)
         bucket = _rate_buckets.get(ip)
