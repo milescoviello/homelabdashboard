@@ -77,6 +77,7 @@ fleet.py                fleet API routes
 fleet_store.py          schema and database access
 fleet_auth.py           admin, bootstrap and host tokens
 fleet_metrics.py        metric extraction from samples
+fleet_gate.py           login for requests from the internet
 fleet_jobs.py           alert engine and retention loop
 fleet_pages.py          web pages and static files
 fleet.html              admin host grid
@@ -170,7 +171,23 @@ Static + page routes (admin token via localStorage):
 
 - **LAN VIP**: `http://<LAN_VIP>` — MetalLB on Service `homelab-stats-lb`. This is the canonical address for both agents and the iOS app inside the house.
 - **NodePort**: `http://<NODE_IP>:30081` (any node) — works without going through MetalLB, single-node fallback.
-- **Public**: `https://stats.milescoviello.com` — only the public dashboard is exposed at this URL, but `/fleet/*` and `/api/fleet/v1/*` also work behind it (auth is the bearer token; no forward-auth layer in front of the API yet).
+- **Public**: `https://stats.milescoviello.com` — the public dashboard, and `POST /api/fleet/v1/ingest` for agents away from the LAN. Everything else under `/fleet` and `/api/fleet` needs a login first.
+
+### Login from the internet
+
+`fleet_gate.py` asks an Authelia server about the visitor's session before a request from the internet reaches the
+fleet pages or API. The admin token is still needed after that. A request counts as coming from the internet when it
+carries Cloudflare's `cf-ray` header or names the public host; the LAN VIP and the NodePort are not asked.
+
+| Variable                | Example                                             |
+|-------------------------|-----------------------------------------------------|
+| `FLEET_AUTH_VERIFY_URL` | `https://auth.example.com/api/authz/auth-request`   |
+| `FLEET_AUTH_LOGIN_URL`  | `https://auth.example.com/`                         |
+| `FLEET_PUBLIC_ORIGIN`   | `https://stats.example.com`                         |
+| `FLEET_AUTH_COOKIE`     | `authelia_session` (the default)                    |
+
+Set the first three together. With none set, the fleet pages and API are refused to the internet and served on the
+LAN. New agents register over the LAN or a VPN; after that they push from anywhere.
 
 ---
 
@@ -398,7 +415,7 @@ hurt.
 
 ## Open work
 
-Known gaps (auth wrapper, APNs, host actions, rollups, macOS launchd, floorplan upload) are tracked as issues in the
+Known gaps (rollups, macOS launchd, floorplan upload) are tracked as issues in the
 "Fleet backlog" milestone.
 
 ---
