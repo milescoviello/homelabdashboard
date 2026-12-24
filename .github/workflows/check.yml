@@ -18,3 +18,20 @@ jobs:
         with:
           go-version: "1.22"
       - run: ./check.sh
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.22"
+      - run: cd agent && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o dist/fleet-agent .
+      - run: sudo "$(which python3)" tests/installer_check.py agent/dist/fleet-agent
