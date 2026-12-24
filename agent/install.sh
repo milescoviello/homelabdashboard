@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# install.sh — fleet-agent installer for Linux hosts.
-#
-# Usage (run on the target host):
-#   curl -sL http://<SERVER>/agent/install.sh | sudo bash -s -- \
-#         --server http://<SERVER>/ \
-#         --fallback https://milescoviello.com \
-#         --bootstrap "$BOOTSTRAP_TOKEN" \
-#         --tags "laptop,gentoo"
-#
-# Or run locally after scp:
-#   sudo ./install.sh --server http://<SERVER>/ --bootstrap "$BOOTSTRAP"
-#
-# The script:
-#   1. Detects arch + libc
-#   2. Downloads or installs the matching binary to /usr/local/bin/fleet-agent
-#   3. Writes /etc/fleet-agent.env with the chosen flags
-#   4. Installs a systemd unit OR OpenRC init script and enables it
 set -euo pipefail
 
 SERVER=""
@@ -31,7 +14,8 @@ DEFAULT_BASE_URL=""
 
 usage() {
     cat <<EOF
-fleet-agent installer
+fleet-agent installer for Linux (systemd, OpenRC) and macOS (launchd). Run as root:
+  install.sh --server http://<SERVER> --bootstrap TOKEN --bin-path ./fleet-agent-<os>-<arch>
 
 Required:
   --server URL            primary ingest server
@@ -45,7 +29,7 @@ Optional:
   --display-name NAME     pretty name shown in the dashboard
   --bin-path PATH         local fleet-agent binary to install
   --bin-url URL           HTTP URL to fetch fleet-agent binary
-  --base-url URL          if set, derive bin-url from <base>/dist/<arch>/fleet-agent
+  --base-url URL          fetch <base>/fleet-agent-<os>-<arch>
 EOF
     exit 1
 }
@@ -74,7 +58,11 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-# Detect arch
+case "$(uname -s)" in
+    Linux) GOOS="linux" ;;
+    Darwin) GOOS="darwin" ;;
+    *) echo "unsupported system $(uname -s)" >&2; exit 1 ;;
+esac
 ARCH_RAW="$(uname -m)"
 case "$ARCH_RAW" in
     x86_64|amd64) GOARCH="amd64" ;;
@@ -85,6 +73,9 @@ case "$ARCH_RAW" in
 esac
 
 DEST="/usr/local/bin/fleet-agent"
+LAUNCHD_LABEL="com.milescoviello.fleet-agent"
+LAUNCHD_PLIST="/Library/LaunchDaemons/$LAUNCHD_LABEL.plist"
+mkdir -p "$(dirname "$DEST")"
 
 if [ -n "$BIN_PATH" ]; then
     install -m 0755 "$BIN_PATH" "$DEST"
@@ -93,7 +84,7 @@ elif [ -n "$BIN_URL" ]; then
     curl -fsSL "$BIN_URL" -o "$DEST"
     chmod +x "$DEST"
 elif [ -n "$DEFAULT_BASE_URL" ]; then
-    URL="${DEFAULT_BASE_URL%/}/fleet-agent-linux-${GOARCH}"
+    URL="${DEFAULT_BASE_URL%/}/fleet-agent-${GOOS}-${GOARCH}"
     echo "Downloading from $URL"
     curl -fsSL "$URL" -o "$DEST"
     chmod +x "$DEST"
@@ -104,13 +95,9 @@ else
     exit 1
 fi
 
-# Verify the binary at least runs.
 "$DEST" --version || { echo "downloaded binary failed --version" >&2; exit 1; }
 
-# Write env file with shell-quoted values so OpenRC's `set -a; .` works as
-# well as systemd's EnvironmentFile (both accept unquoted KEY=VALUE, but
-# systemd doesn't run shell so quotes around values containing spaces are
-# safe in either init).
+# Shell-quoted: OpenRC and launchd source this file, and systemd's EnvironmentFile accepts the quotes.
 ENV_FILE="/etc/fleet-agent.env"
 sq() { printf '%s' "$1" | sed "s/'/'\\\\''/g; s/^/'/; s/\$/'/"; }
 {
@@ -124,8 +111,7 @@ sq() { printf '%s' "$1" | sed "s/'/'\\\\''/g; s/^/'/; s/\$/'/"; }
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 
-# Pick init system
-if command -v systemctl >/dev/null 2>&1; then
+install_systemd() {
     cat > /etc/systemd/system/fleet-agent.service <<'UNIT'
 [Unit]
 Description=Fleet agent — homelab-stats push collector
@@ -150,7 +136,9 @@ UNIT
     systemctl enable --now fleet-agent.service
     sleep 2
     systemctl status fleet-agent.service --no-pager | head -20 || true
-elif command -v rc-service >/dev/null 2>&1; then
+}
+
+install_openrc() {
     cat > /etc/init.d/fleet-agent <<'INITD'
 #!/sbin/openrc-run
 
@@ -180,28 +168,68 @@ INITD
     rc-service fleet-agent restart
     sleep 2
     rc-service fleet-agent status || true
+}
+
+# launchd has no environment file, and the plist is readable by everyone, so the settings stay in $ENV_FILE.
+install_launchd() {
+    cat > "$LAUNCHD_PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>$LAUNCHD_LABEL</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <string>set -a; . $ENV_FILE; set +a; exec $DEST</string>
+    </array>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ThrottleInterval</key><integer>10</integer>
+    <key>StandardOutPath</key><string>/var/log/fleet-agent.log</string>
+    <key>StandardErrorPath</key><string>/var/log/fleet-agent.log</string>
+</dict>
+</plist>
+PLIST
+    chown root:wheel "$LAUNCHD_PLIST"
+    chmod 644 "$LAUNCHD_PLIST"
+    launchctl bootout "system/$LAUNCHD_LABEL" 2>/dev/null && sleep 2
+    launchctl enable "system/$LAUNCHD_LABEL"
+    launchctl bootstrap system "$LAUNCHD_PLIST"
+}
+
+if [ "$GOOS" = darwin ]; then
+    INIT="launchd"
+elif command -v systemctl >/dev/null 2>&1; then
+    INIT="systemd"
+elif command -v rc-service >/dev/null 2>&1; then
+    INIT="openrc"
 else
-    echo "no supported init found (need systemd or openrc)" >&2
+    echo "no supported init found (need systemd, OpenRC or launchd)" >&2
     exit 1
 fi
+"install_$INIT"
 
-# Clear bootstrap from env file after first run (state.json holds api_key now).
-# We do this after one successful sample to avoid leaving the token on disk
-# longer than necessary. The agent will overwrite state.json with the api_key
-# on first registration; we then strip the bootstrap line.
+restart_agent() {
+    case "$INIT" in
+        launchd) launchctl kickstart -k "system/$LAUNCHD_LABEL" ;;
+        systemd) systemctl restart fleet-agent.service ;;
+        openrc) rc-service fleet-agent restart ;;
+    esac
+}
+
+# Once registered, the agent has its own key in state.json and the bootstrap token need not stay on disk.
 sleep 6
-if [ -f /var/lib/fleet-agent/state.json ] && grep -q api_key /var/lib/fleet-agent/state.json; then
-    sed -i '/^FLEET_BOOTSTRAP_TOKEN=/d' "$ENV_FILE"
+if grep -q api_key /var/lib/fleet-agent/state.json 2>/dev/null; then
+    KEPT="$(grep -v '^FLEET_BOOTSTRAP_TOKEN=' "$ENV_FILE")"
+    printf '%s\n' "$KEPT" > "$ENV_FILE"
     echo "bootstrap token stripped from $ENV_FILE (agent is registered)"
-    if command -v systemctl >/dev/null 2>&1; then
-        systemctl restart fleet-agent.service
-    else
-        rc-service fleet-agent restart
-    fi
+    restart_agent
 fi
 
 echo
-echo "✓ fleet-agent installed and started"
+echo "fleet-agent installed and started"
 echo "  binary:  $DEST"
 echo "  env:     $ENV_FILE"
 echo "  state:   /var/lib/fleet-agent/state.json"

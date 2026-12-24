@@ -101,7 +101,7 @@ agent/
   collect_windows.go    powershell + nvidia-smi
   collect_darwin.go     sysctl + pmset
   build.sh              cross-compile all 7 targets
-  install.sh            systemd + openrc installer
+  install.sh            systemd, OpenRC and launchd installer
   Dockerfile            container image for TrueNAS
   truenas-compose.yml   ready-to-paste TrueNAS Custom App
   TRUENAS.md            TrueNAS-specific walkthrough
@@ -269,10 +269,9 @@ Full walkthrough: `agent/TRUENAS.md`.
 
 ### macOS
 
-Same `install.sh` but with `--bin-path .../dist/fleet-agent-darwin-arm64`
-(or `-amd64` for Intel Macs). It will write a `launchd` plist instead of
-a systemd unit (TODO — not implemented yet; for now, run the binary
-manually under launchd or via a brew service stub).
+The same `install.sh`, with `--bin-path .../dist/fleet-agent-darwin-arm64` (or `-amd64` for Intel Macs). It installs a
+launchd daemon, `/Library/LaunchDaemons/com.milescoviello.fleet-agent.plist`, that starts at boot and after a crash.
+Settings are in `/etc/fleet-agent.env`, readable by root only, and the log is `/var/log/fleet-agent.log`.
 
 ---
 
@@ -417,7 +416,7 @@ points beyond it.
 
 ## Open work
 
-Known gaps (macOS launchd, floorplan upload) are tracked as issues in the
+Known gaps (floorplan upload) are tracked as issues in the
 "Fleet backlog" milestone.
 
 ---
