@@ -73,7 +73,12 @@ token and is given its own long-lived API key.
 
 ```
 app.py                  existing public-dashboard FastAPI app
-fleet.py                NEW — fleet router, schema, alert engine
+fleet.py                fleet API routes
+fleet_store.py          schema and database access
+fleet_auth.py           admin, bootstrap and host tokens
+fleet_metrics.py        metric extraction from samples
+fleet_jobs.py           alert engine and retention loop
+fleet_pages.py          web pages and static files
 fleet.html              admin host grid
 fleet_host.html         per-host detail + history charts
 fleet_map.html          topology / geo / floorplan toggle
@@ -171,7 +176,7 @@ Static + page routes (admin token via localStorage):
 
 ## Default alert rules
 
-Seeded on first start of `fleet.py`. Edit them at `/fleet/rules`.
+Seeded on first start. Edit them at `/fleet/rules`.
 
 | Rule              | Metric                  | Op  | Threshold | Duration | Severity   |
 |-------------------|-------------------------|-----|-----------|----------|------------|
@@ -338,7 +343,7 @@ Bootstrap is the same with key `fleet-bootstrap-token-hash` (and
 `fleet-bootstrap-token` when the plain token should be reachable via
 `/api/fleet/v1/admin/issue-bootstrap`).
 
-### Rebuild the container after editing fleet.py / pages / agent
+### Rebuild the container after editing the server, pages or agent
 
 ```bash
 # 1. push source to <BUILD_HOST>
