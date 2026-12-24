@@ -72,6 +72,13 @@ SCHEMA_STATEMENTS = [
     )""",
     "CREATE INDEX IF NOT EXISTS idx_fleet_samples_host_ts ON fleet_samples (host_id, ts DESC)",
     "CREATE INDEX IF NOT EXISTS idx_fleet_samples_ts ON fleet_samples (ts)",
+    """CREATE TABLE IF NOT EXISTS fleet_rollups (
+        host_id   BIGINT NOT NULL REFERENCES fleet_hosts(id) ON DELETE CASCADE,
+        bucket_s  INTEGER NOT NULL,
+        ts        BIGINT NOT NULL,
+        metrics   JSONB NOT NULL,
+        PRIMARY KEY (host_id, bucket_s, ts)
+    )""",
     """CREATE TABLE IF NOT EXISTS fleet_alert_rules (
         id          BIGSERIAL PRIMARY KEY,
         name        TEXT NOT NULL,
