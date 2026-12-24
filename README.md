@@ -115,8 +115,10 @@ Token generation and rotation commands are in [FLEET.md](FLEET.md).
 
 | File | Purpose |
 |------|---------|
-| `app.py` | Public dashboard — metrics, SSE, incidents, guestbook, hardening |
-| `fleet.py` | Fleet ingest API, alert engine, admin UI routes |
+| `app.py` | Public dashboard: routes, middleware, the collect loop |
+| `settings.py`, `db.py`, `history.py`, `incidents.py`, `guestbook.py`, `visitors.py`, `sse.py`, `weather.py`, `proxmox.py`, `nodes.py`, `site_content.py` | The dashboard's parts, one subject each |
+| `fleet.py` | Fleet API routes |
+| `fleet_store.py`, `fleet_auth.py`, `fleet_metrics.py`, `fleet_jobs.py`, `fleet_pages.py` | Fleet schema, tokens, metric extraction, alert and retention loops, web pages |
 | `index.html` / `history.html` / `console.html` | Public pages |
 | `fleet*.html`, `fleet_static/` | Fleet admin UI |
 | `agent/` | Go agent source, cross-compile + install scripts, TrueNAS compose |
