@@ -97,17 +97,17 @@ fi
 
 "$DEST" --version || { echo "downloaded binary failed --version" >&2; exit 1; }
 
-# Shell-quoted: OpenRC and launchd source this file, and systemd's EnvironmentFile accepts the quotes.
+# Double quotes: OpenRC and launchd source this file, and systemd reads a single-quoted apostrophe differently.
 ENV_FILE="/etc/fleet-agent.env"
-sq() { printf '%s' "$1" | sed "s/'/'\\\\''/g; s/^/'/; s/\$/'/"; }
+quoted() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"$`]/\\&/g')"; }
 {
-    echo "FLEET_SERVER=$(sq "$SERVER")"
-    [ -n "$FALLBACK" ] && echo "FLEET_SERVER_FALLBACK=$(sq "$FALLBACK")"
-    [ -n "$TAGS" ] && echo "FLEET_TAGS=$(sq "$TAGS")"
-    [ -n "$INTERVAL" ] && echo "FLEET_INTERVAL=$(sq "$INTERVAL")"
-    [ -n "$TAILSCALE_IP" ] && echo "FLEET_TAILSCALE_IP=$(sq "$TAILSCALE_IP")"
-    [ -n "$DISPLAY_NAME" ] && echo "FLEET_DISPLAY_NAME=$(sq "$DISPLAY_NAME")"
-    [ -n "$BOOTSTRAP" ] && echo "FLEET_BOOTSTRAP_TOKEN=$(sq "$BOOTSTRAP")"
+    echo "FLEET_SERVER=$(quoted "$SERVER")"
+    [ -n "$FALLBACK" ] && echo "FLEET_SERVER_FALLBACK=$(quoted "$FALLBACK")"
+    [ -n "$TAGS" ] && echo "FLEET_TAGS=$(quoted "$TAGS")"
+    [ -n "$INTERVAL" ] && echo "FLEET_INTERVAL=$(quoted "$INTERVAL")"
+    [ -n "$TAILSCALE_IP" ] && echo "FLEET_TAILSCALE_IP=$(quoted "$TAILSCALE_IP")"
+    [ -n "$DISPLAY_NAME" ] && echo "FLEET_DISPLAY_NAME=$(quoted "$DISPLAY_NAME")"
+    [ -n "$BOOTSTRAP" ] && echo "FLEET_BOOTSTRAP_TOKEN=$(quoted "$BOOTSTRAP")"
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 

@@ -22,7 +22,8 @@ LABEL = "com.milescoviello.fleet-agent"
 PLIST = pathlib.Path(f"/Library/LaunchDaemons/{LABEL}.plist")
 UNIT = pathlib.Path("/etc/systemd/system/fleet-agent.service")
 MAC = platform.system() == "Darwin"
-BOOTSTRAP = "boot it's $HOME"
+BOOTSTRAP = "boot it's $HOME `id` \\ \"x\""
+NAME = "Sam's test machine"
 
 registered, pushes = [], []
 
@@ -75,7 +76,7 @@ def agent_pid():
 def install(server, binary):
     subprocess.run(
         ["bash", ROOT / "agent/install.sh", "--server", server, "--bootstrap", BOOTSTRAP, "--tags", "ci,test",
-         "--display-name", "Test Machine", "--interval", "5", "--bin-path", binary],
+         "--display-name", NAME, "--interval", "5", "--bin-path", binary],
         check=True,
     )
 
@@ -97,7 +98,7 @@ def uninstall():
 def check(url, binary):
     install(url, binary)
     wait_for("the agent registers with its name and tags",
-             lambda: registered and registered[0]["display_name"] == "Test Machine" and "ci" in str(registered[0]["tags"]))
+             lambda: registered and registered[0]["display_name"] == NAME and "ci" in str(registered[0]["tags"]))
     wait_for("it pushes samples", lambda: len(pushes) >= 2 and pushes[-1].get("cpu") and pushes[-1].get("mem"))
     wait_for("the bootstrap token is off the disk", lambda: "BOOTSTRAP" not in ENV_FILE.read_text())
     wait_for("only root can read the settings", lambda: ENV_FILE.stat().st_mode & 0o777 == 0o600)
