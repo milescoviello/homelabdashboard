@@ -1,7 +1,3 @@
-// Shared client helpers for the fleet UI. All API calls flow through fleetFetch
-// which attaches the admin token from localStorage and bounces to /fleet/login
-// when missing or invalid.
-
 (function () {
   const TOKEN_KEY = 'fleet_token';
 
@@ -28,7 +24,7 @@
     const headers = Object.assign({}, opts.headers || {}, {
       Authorization: `Bearer ${token}`,
     });
-    if (opts.body && typeof opts.body !== 'string') {
+    if (opts.body && typeof opts.body !== 'string' && !(opts.body instanceof Blob)) {
       headers['Content-Type'] = 'application/json';
       opts = Object.assign({}, opts, { body: JSON.stringify(opts.body) });
     }
@@ -45,6 +41,7 @@
     }
     const ct = res.headers.get('content-type') || '';
     if (ct.includes('application/json')) return res.json();
+    if (ct.startsWith('image/')) return res.blob();
     return res.text();
   }
 

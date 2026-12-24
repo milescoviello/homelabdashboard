@@ -393,29 +393,6 @@ async def fleet_topology_del_edge(edge_id: int, _: str = Depends(require_admin))
     return {"ok": True}
 
 
-@router.get("/floorplans")
-async def fleet_floorplans_list(_: str = Depends(require_admin)) -> dict[str, Any]:
-    with _db() as conn:
-        rows = conn.execute("SELECT * FROM fleet_floorplans ORDER BY id ASC").fetchall()
-    return {"floorplans": [dict(r) for r in rows]}
-
-
-@router.post("/floorplans")
-async def fleet_floorplans_create(payload: dict, _: str = Depends(require_admin)) -> dict[str, Any]:
-    now = int(time.time())
-    name = (payload.get("name") or "").strip() or f"plan-{now}"
-    with _db() as conn:
-        if payload.get("is_default"):
-            conn.execute("UPDATE fleet_floorplans SET is_default = FALSE")
-        row = conn.execute(
-            """INSERT INTO fleet_floorplans (name, image_path, width, height, is_default, created_at)
-               VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
-            (name, payload.get("image_path"), int(payload.get("width") or 1000),
-             int(payload.get("height") or 600), bool(payload.get("is_default", False)), now),
-        ).fetchone()
-    return dict(row)
-
-
 _EXPORT_METRICS = ("cpu.pct", "mem.pct", "disk_root.pct", "cpu.temp", "gpu.temp_max", "net.rx_bps", "net.tx_bps")
 
 

@@ -80,6 +80,8 @@ fleet_metrics.py        metric extraction from samples
 fleet_gate.py           login for requests from the internet
 fleet_jobs.py           alert engine and retention loop
 fleet_rollups.py        5 min and 1 h rollups, history
+fleet_floorplans.py     floorplans and their images
+floorplan_image.py      image type and size checks
 fleet_series.py         sums and counts per time bucket
 fleet_pages.py          web pages and static files
 fleet.html              admin host grid
@@ -152,6 +154,8 @@ Fleet/                  SwiftUI iOS app (xtool-based SPM project)
 | POST   | `/api/fleet/v1/topology/edges`                  | admin         | add edge                             |
 | DELETE | `/api/fleet/v1/topology/edges/{id}`             | admin         | remove edge                          |
 | GET    | `/api/fleet/v1/floorplans` / POST               | admin         | floorplan metadata                   |
+| PUT    | `/api/fleet/v1/floorplans/{id}/image?width=&height=` | admin    | background image, PNG, JPEG or WebP, up to 10 MB |
+| GET    | `/api/fleet/v1/floorplans/{id}/image`           | admin         | the image                            |
 | GET    | `/api/fleet/v1/export.csv?host_id=&window=`     | admin         | CSV export                           |
 | GET    | `/api/fleet/v1/agent/{name}`                    | **public**    | download agent binary / install.sh   |
 
@@ -411,13 +415,6 @@ samples up into 5-minute rollups, kept as long as the samples, and those into 1-
 (`FLEET_SAMPLE_RETENTION_ROLLUP`). History reads rollups where they exist and raw samples for the newest buckets, so
 the 7-day view no longer reads every sample. The CSV export gives raw samples up to the raw retention and rolled-up
 points beyond it.
-
----
-
-## Open work
-
-Known gaps (floorplan upload) are tracked as issues in the
-"Fleet backlog" milestone.
 
 ---
 
