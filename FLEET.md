@@ -79,6 +79,8 @@ fleet_auth.py           admin, bootstrap and host tokens
 fleet_metrics.py        metric extraction from samples
 fleet_gate.py           login for requests from the internet
 fleet_jobs.py           alert engine and retention loop
+fleet_rollups.py        5 min and 1 h rollups, history
+fleet_series.py         sums and counts per time bucket
 fleet_pages.py          web pages and static files
 fleet.html              admin host grid
 fleet_host.html         per-host detail + history charts
@@ -140,7 +142,7 @@ Fleet/                  SwiftUI iOS app (xtool-based SPM project)
 | GET    | `/api/fleet/v1/hosts/{id}`                      | admin         | single host                          |
 | PATCH  | `/api/fleet/v1/hosts/{id}`                      | admin         | edit display_name, tags, lat/lon, ...|
 | DELETE | `/api/fleet/v1/hosts/{id}`                      | admin         | remove host + samples                |
-| GET    | `/api/fleet/v1/hosts/{id}/history?window=...`   | admin         | bucketed metrics; window=hour,day,week |
+| GET    | `/api/fleet/v1/hosts/{id}/history?window=...`   | admin         | bucketed metrics; window=hour,day,week,month,quarter |
 | GET    | `/api/fleet/v1/alerts?include_cleared=...`      | admin         | alert feed                           |
 | GET    | `/api/fleet/v1/alert-rules`                     | admin         | list rules                           |
 | POST   | `/api/fleet/v1/alert-rules`                     | admin         | new rule                             |
@@ -405,17 +407,17 @@ curl -X POST -H "Authorization: Bearer $FLEET_ADMIN_TOKEN" \
 
 ### Retention
 
-Raw samples drop after 7 days (`FLEET_SAMPLE_RETENTION_RAW` env). The
-retention loop runs hourly. There are no rollups yet — at ~30 hosts ×
-30 s push, that is ~83 k rows/day, ~600 k rows/week — Postgres
-handles this trivially for now. Add `pg_cron` rollups when it starts to
-hurt.
+Raw samples drop after 7 days (`FLEET_SAMPLE_RETENTION_RAW`, seconds). Every 5 minutes one of the servers rolls new
+samples up into 5-minute rollups, kept as long as the samples, and those into 1-hour rollups, kept 90 days
+(`FLEET_SAMPLE_RETENTION_ROLLUP`). History reads rollups where they exist and raw samples for the newest buckets, so
+the 7-day view no longer reads every sample. The CSV export gives raw samples up to the raw retention and rolled-up
+points beyond it.
 
 ---
 
 ## Open work
 
-Known gaps (rollups, macOS launchd, floorplan upload) are tracked as issues in the
+Known gaps (macOS launchd, floorplan upload) are tracked as issues in the
 "Fleet backlog" milestone.
 
 ---

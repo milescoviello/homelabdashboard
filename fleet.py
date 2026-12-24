@@ -7,6 +7,8 @@ fleet_* tables sharing the homelab-stats Postgres.
 
 from __future__ import annotations
 
+import asyncio
+import csv
 import io
 import os
 import secrets
@@ -18,7 +20,8 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from psycopg.types.json import Jsonb
 
 from fleet_auth import _hash_token, require_admin, require_bootstrap, require_host_key
-from fleet_metrics import _flatten_metrics, _latest_sample, _set_latest
+from fleet_metrics import _latest_sample, _set_latest
+from fleet_rollups import HISTORY_WINDOWS, history
 from fleet_store import BASE_DIR, HOST_DOWN_AFTER_SECONDS, SAMPLE_RETENTION_RAW_SECONDS, _db
 
 
@@ -240,13 +243,6 @@ async def fleet_host_delete(host_id: int, _: str = Depends(require_admin)) -> di
     return {"ok": True}
 
 
-_HISTORY_WINDOWS = {
-    "hour": {"seconds": 3600, "bucket": 30},
-    "day": {"seconds": 24 * 3600, "bucket": 300},
-    "week": {"seconds": 7 * 24 * 3600, "bucket": 3600},
-}
-
-
 @router.get("/hosts/{host_id}/history")
 async def fleet_host_history(
     host_id: int,
@@ -254,48 +250,8 @@ async def fleet_host_history(
     metric: str | None = None,
     _: str = Depends(require_admin),
 ) -> dict[str, Any]:
-    cfg = _HISTORY_WINDOWS.get(window, _HISTORY_WINDOWS["day"])
-    cutoff = int(time.time()) - cfg["seconds"]
-    bucket = cfg["bucket"]
-
-    with _db() as conn:
-        rows = conn.execute(
-            """SELECT ((ts / %s)::bigint) * %s AS bucket_ts, payload
-               FROM fleet_samples
-               WHERE host_id = %s AND ts >= %s
-               ORDER BY ts ASC""",
-            (bucket, bucket, host_id, cutoff),
-        ).fetchall()
-
-    buckets: dict[int, dict[str, list[float]]] = {}
-    for r in rows:
-        b = int(r["bucket_ts"])
-        payload = r["payload"]
-        target = buckets.setdefault(b, {})
-        for key, value in _flatten_metrics(payload):
-            target.setdefault(key, []).append(value)
-
-    series_keys: set[str] = set()
-    for b in buckets.values():
-        series_keys.update(b.keys())
-    if metric:
-        series_keys = {m for m in series_keys if m == metric or m.startswith(metric + ".")}
-
-    points: list[dict[str, Any]] = []
-    for b in sorted(buckets.keys()):
-        entry: dict[str, Any] = {"ts": b}
-        for key in series_keys:
-            vals = buckets[b].get(key) or []
-            entry[key] = round(sum(vals) / len(vals), 3) if vals else None
-        points.append(entry)
-
-    return {
-        "host_id": host_id,
-        "window": window,
-        "bucket_seconds": bucket,
-        "metrics": sorted(series_keys),
-        "points": points,
-    }
+    window = window if window in HISTORY_WINDOWS else "day"
+    return await asyncio.to_thread(history, host_id, window, int(time.time()), metric)
 
 
 @router.get("/alerts")
@@ -460,19 +416,35 @@ async def fleet_floorplans_create(payload: dict, _: str = Depends(require_admin)
     return dict(row)
 
 
+_EXPORT_METRICS = ("cpu.pct", "mem.pct", "disk_root.pct", "cpu.temp", "gpu.temp_max", "net.rx_bps", "net.tx_bps")
+
+
 @router.get("/export.csv")
 async def fleet_export_csv(host_id: int, window: str = "day", _: str = Depends(require_admin)):
-    import csv
-    cfg = _HISTORY_WINDOWS.get(window, _HISTORY_WINDOWS["day"])
-    cutoff = int(time.time()) - cfg["seconds"]
+    window = window if window in HISTORY_WINDOWS else "day"
+    seconds = HISTORY_WINDOWS[window]["seconds"]
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([name.replace(".", "_") for name in ("ts", *_EXPORT_METRICS)])
+    if seconds > SAMPLE_RETENTION_RAW_SECONDS:
+        points = (await asyncio.to_thread(history, host_id, window, int(time.time())))["points"]
+        writer.writerows([p["ts"], *(p.get(name) for name in _EXPORT_METRICS)] for p in points)
+    else:
+        writer.writerows(await asyncio.to_thread(_sample_rows, host_id, int(time.time()) - seconds))
+    return PlainTextResponse(
+        buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="fleet-{host_id}-{window}.csv"'},
+    )
+
+
+def _sample_rows(host_id: int, since: int) -> list[list]:
     with _db() as conn:
         rows = conn.execute(
             "SELECT ts, payload FROM fleet_samples WHERE host_id = %s AND ts >= %s ORDER BY ts ASC",
-            (host_id, cutoff),
+            (host_id, since),
         ).fetchall()
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(["ts", "cpu_pct", "mem_pct", "disk_root_pct", "cpu_temp", "gpu_temp_max", "net_rx_bps", "net_tx_bps"])
+    lines = []
     for r in rows:
         p = r["payload"]
         cpu = p.get("cpu") or {}
@@ -483,15 +455,11 @@ async def fleet_export_csv(host_id: int, window: str = "day", _: str = Depends(r
         nets = p.get("net") or []
         rx = sum((n.get("rx_bps") or 0) for n in nets if isinstance(n, dict))
         tx = sum((n.get("tx_bps") or 0) for n in nets if isinstance(n, dict))
-        writer.writerow([
+        lines.append([
             r["ts"], cpu.get("pct"), mem.get("pct"), disk_root.get("pct"),
             cpu.get("temp"), gpu_temp, rx, tx,
         ])
-    return PlainTextResponse(
-        buf.getvalue(),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="fleet-{host_id}-{window}.csv"'},
-    )
+    return lines
 
 
 _AGENT_BINARIES = {

@@ -14,6 +14,7 @@ import fleet
 import fleet_gate
 import fleet_jobs
 import fleet_pages
+import fleet_rollups
 import fleet_store
 from db import _db_insert_snapshot, _db_total_requests, _init_db
 from history import _db_history_points, _db_history_summary
@@ -127,10 +128,11 @@ async def lifespan(app: FastAPI):
     _flush_task = asyncio.create_task(_flush_loop())
     fleet_alert_task = asyncio.create_task(fleet_jobs.alert_loop())
     fleet_retention_task = asyncio.create_task(fleet_jobs.retention_loop())
+    fleet_rollup_task = asyncio.create_task(fleet_rollups.rollup_loop())
     try:
         yield
     finally:
-        for task in (_loop_task, _flush_task, fleet_alert_task, fleet_retention_task):
+        for task in (_loop_task, _flush_task, fleet_alert_task, fleet_retention_task, fleet_rollup_task):
             if task:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
